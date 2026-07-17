@@ -1,0 +1,16 @@
+<resources>
+    <!-- enableEdgeToEdge() (called dynamically in MainActivity based on the
+         resolved app theme) owns all system bar styling — no hardcoded
+         status/navigation bar colors here, so there's nothing to conflict
+         with it or flash on cold start. -->
+    <style name="Theme.StackOverflowSearch" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- Shown by the system (via core-splashscreen) from process start until
+         MainActivity signals it's ready, replacing the default blank window
+         with a branded icon-on-orange screen. -->
+    <style name="Theme.StackOverflowSearch.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.StackOverflowSearch</item>
+    </style>
+</resources>
