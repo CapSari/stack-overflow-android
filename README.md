@@ -1,5 +1,7 @@
 # Stack — Stack Overflow Search (Android)
 
+###  [**Download the APK**](https://github.com/CapSari/stack-overflow-android/raw/main/dist/stack-overflow-search-debug.apk)
+
 A native Android app for searching Stack Overflow questions and reading the
 full question with all of its answers. Built as a senior Android take-home
 assignment, with an emphasis on clean architecture, testability, and a
@@ -9,12 +11,17 @@ polished UI that adapts to light/dark theme and scales across device sizes.
 
 | | Light | Dark |
 |---|---|---|
+| **Splash** | ![](docs/screenshots/light_00_splash.png) | — |
 | **Search — empty state** | ![](docs/screenshots/light_01_search_empty.png) | ![](docs/screenshots/dark_01_search_empty.png) |
+| **Search — recent history** | ![](docs/screenshots/light_01b_search_history.png) | ![](docs/screenshots/dark_01b_search_history.png) |
+| **Search — loading (skeleton)** | ![](docs/screenshots/light_02b_skeleton_loading.png) | — |
 | **Search — results** | ![](docs/screenshots/light_02_search_results.png) | ![](docs/screenshots/dark_02_search_results.png) |
 | **Question detail** | ![](docs/screenshots/light_03_detail.png) | ![](docs/screenshots/dark_03_detail.png) |
+| **Question detail — answers** | ![](docs/screenshots/light_04_detail_answers.png) | ![](docs/screenshots/dark_04_detail_answers.png) |
 
-More screenshots — including the shimmer skeleton loading state and the
-answers section with tags/asker info — are in `docs/screenshots/`.
+*(The "recent history" screenshots show entries recorded while live-typing —
+`Java`, `JavaS`, `JavaSc`... — a real, unedited capture of the debounced
+auto-search-and-record pipeline described below, not staged data.)*
 
 ## What it does
 
@@ -106,6 +113,41 @@ Instead, `HtmlBodyParser` (Jsoup) parses the body into typed
 original line breaks in a monospace, horizontally-scrollable card; inline
 `code` gets a subtle background chip; images load via Coil; links are
 tappable via Compose's `LinkAnnotation`.
+
+## Search history & caching
+
+Recent searches are persisted in a local Room database
+([`SearchHistoryEntity`](app/src/main/java/com/dvesari/stackoverflow/data/local/SearchHistoryEntity.kt)/[`SearchHistoryDao`](app/src/main/java/com/dvesari/stackoverflow/data/local/SearchHistoryDao.kt)),
+not an in-memory list — history survives app restarts and process death.
+
+- **When it's recorded**: every search that actually runs gets recorded,
+  whether triggered by the debounced live-search pipeline (see below) or an
+  explicit submit/history-tap. There's no separate "only record intentional
+  searches" flag — `debounce()` + `distinctUntilChanged()` already collapse
+  rapid keystrokes down to whatever query the user paused on, so by the time
+  a search reaches `SearchHistoryRepository.record()`, it's a settled query,
+  not raw per-keystroke noise.
+- **Dedupe on record**: `record(query)` does a case-insensitive delete of any
+  existing row with the same text, then inserts fresh with the current
+  timestamp — so re-searching something already in your history *moves it to
+  the top* instead of creating a duplicate entry. This runs as an explicit
+  delete → insert → trim sequence (not a Room `@Upsert`/`OnConflictStrategy`)
+  specifically so re-searching bumps the row's timestamp for correct
+  ordering. See
+  [`SearchHistoryRepositoryImplTest`](app/src/test/java/com/dvesari/stackoverflow/data/SearchHistoryRepositoryImplTest.kt)
+  for the ordering guarantee.
+- **Capped at 15 entries**: after every insert, the DAO trims anything
+  outside the 15 most recent rows, so the table can't grow unbounded.
+- **Reactive, not polled**: the UI observes `SearchHistoryDao.observeRecent()`
+  as a `Flow`, so the "Recent Searches" card updates live the instant a row
+  is inserted, removed, or cleared — no manual refresh needed after tapping
+  "Clear" or an item's "×".
+- **Debounced live search itself**: typing past 3 characters starts a 450ms
+  debounce timer (`SearchViewModel`'s `liveQuery` pipeline); a fresh
+  keystroke resets it, and `collectLatest` cancels any still-in-flight
+  network call for a now-stale query, so a slow response for an earlier
+  partial query can never land after and overwrite the correct, later
+  result.
 
 ## Design decision: passing the question to the detail screen
 
